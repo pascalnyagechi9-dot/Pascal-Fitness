@@ -1,125 +1,152 @@
 package com.pascalfitness.app;
 
-import android.app.*;
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.activity.result.*;
-import androidx.activity.result.contract.*;
-import android.os.*;
-import android.content.*;
-import android.database.*;
-import android.database.sqlite.*;
-import android.graphics.*;
-import android.net.Uri;
-import android.provider.OpenableColumns;
-import android.view.*;
+import android.app.Activity;
+import android.os.Bundle;
+import android.graphics.Color;
+import android.view.Gravity;
+import android.view.View;
 import android.widget.*;
-import android.text.InputType;
-import org.json.*;
-import java.io.*;
-import java.net.*;
-import java.text.*;
-import java.util.*;
-import com.google.mlkit.vision.common.InputImage;
-import com.google.mlkit.vision.label.*;
-import com.journeyapps.barcodescanner.ScanContract;
-import com.journeyapps.barcodescanner.ScanOptions;
+import android.content.*;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
-public class MainActivity extends AppCompatActivity {
-    final int BG=Color.rgb(7,17,31), PANEL=Color.rgb(15,31,50), CYAN=Color.rgb(53,213,232), WHITE=Color.WHITE, MUTED=Color.rgb(164,184,202);
-    DB db; LinearLayout root, content, nav; String page="Home"; Handler handler=new Handler(); int seconds=90; boolean running=false; TextView timerText; Runnable ticker;
-    final String[][] workouts = {
-      {"MONDAY · CHEST, SHOULDERS & TRICEPS","Push-ups|3|8-15","Dumbbell bench press|3|8-12","Shoulder press|2|8-12","Lateral raises|2|10-15","Triceps extensions|2|10-12"},
-      {"TUESDAY · LEGS & GLUTES","Squats|3|10-15","Romanian deadlifts|3|10-12","Reverse lunges|2|8 each leg","Glute bridges|3|12-15","Calf raises|3|15-20"},
-      {"WEDNESDAY · BACK & BICEPS","Pull-ups|3|5-10","One-arm dumbbell rows|3|10 each arm","Bent-over rows|2|8-12","Biceps curls|3|10-12","Hammer curls|2|10-12"},
-      {"THURSDAY · CORE & RECOVERY","Plank|3|20-40 sec","Side plank|2|20 sec each side","Leg raises|2|10-12","Bird dogs|2|10 each side","Gentle stretching|1|5-10 min"},
-      {"FRIDAY · UPPER BODY","Incline push-ups|2|10-15","Dumbbell chest press|2|10-12","Dumbbell rows|2|10-12","Lateral raises|2|10-15","Biceps curls|2|10-12"}
+public class MainActivity extends Activity {
+    private LinearLayout root, content, tabs;
+    private DB db;
+    private String page = "Home";
+    private final String[] days = {"Monday","Tuesday","Wednesday","Thursday","Friday"};
+    private final String[][] plans = {
+        {"Push-ups 3×8–15","Dumbbell bench press 3×8–12","Shoulder press 2×8–12","Lateral raises 2×10–15","Triceps extensions 2×10–12"},
+        {"Squats 3×10–15","Romanian deadlifts 3×10–12","Reverse lunges 2×8 each leg","Glute bridges 3×12–15","Calf raises 3×15–20"},
+        {"Pull-ups 3×5–10","One-arm dumbbell rows 3×10 each","Bent-over rows 2×8–12","Biceps curls 3×10–12","Hammer curls 2×10–12"},
+        {"Plank 3×20–40 sec","Side plank 2×20 sec each","Leg raises 2×10–12","Bird dogs 2×10 each","Gentle stretching 5–10 min"},
+        {"Incline push-ups 2×10–15","Dumbbell chest press 2×10–12","Dumbbell rows 2×10–12","Lateral raises 2×10–15","Biceps curls 2×10–12"}
     };
-    String[][] foods = {
-      {"Egg, whole","13","1","1"},{"Cow milk","3.3","4.8","3.3"},{"Mala","3.4","4.5","3.5"},{"Plain yoghurt","4","5","3"},
-      {"Beef, cooked","26","0","12"},{"Chicken, cooked","27","0","4"},{"Tilapia, cooked","26","0","3"},{"Omena, dried","60","0","10"},
-      {"Beans, cooked","8.5","23","0.5"},{"Ndengu, cooked","7","20","0.4"},{"Cowpeas, cooked","8","22","0.5"},{"Green peas, cooked","5.4","14","0.4"},
-      {"Soya beans, cooked","16","10","9"},{"Lentils, cooked","9","20","0.4"},{"Groundnuts","25","16","49"},{"Sukuma wiki, cooked","2.5","5","0.5"},
-      {"Spinach, cooked","3","4","0.5"},{"Avocado","2","9","15"},{"Sweet potato, cooked","1.6","20","0.1"},{"Irish potato, boiled","1.9","20","0.1"},
-      {"Maize, cooked","3.4","21","1.5"},{"Ugali","2.5","32","0.5"},{"Rice, cooked","2.7","28","0.3"},{"Chapati","7","45","12"},
-      {"Wholemeal bread","9","41","4"},{"Banana","1.1","23","0.3"},{"Pumpkin seeds","30","11","49"},{"Sesame seeds","18","23","50"}
-    };
-    @Override public void onCreate(Bundle b){super.onCreate(b); db=new DB(this); show("Home");}
-    int dp(float x){return (int)(x*getResources().getDisplayMetrics().density);}
-    TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(null,1);t.setPadding(0,dp(3),0,dp(3));return t;}
-    LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
-    LinearLayout horizontal(){LinearLayout l=new LinearLayout(this);l.setOrientation(0);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
-    void pad(View v,int p){v.setPadding(dp(p),dp(p),dp(p),dp(p));}
-    void card(LinearLayout parent){LinearLayout c=vertical();c.setBackgroundColor(PANEL);c.setPadding(dp(14),dp(12),dp(14),dp(12));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(10);parent.addView(c,lp);}
-    Button button(String s,Runnable r){Button b=new Button(this);b.setText(s);b.setTextColor(WHITE);b.setAllCaps(false);b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(20,75,94)));b.setOnClickListener(v->r.run());return b;}
-    EditText edit(String hint,int type){EditText e=new EditText(this);e.setSingleLine(true);e.setTextColor(WHITE);e.setHintTextColor(MUTED);e.setHint(hint);e.setInputType(type);return e;}
-    void show(String p){page=p;root=vertical();root.setBackgroundColor(BG);setContentView(root);
-      LinearLayout header=horizontal();header.setPadding(dp(18),dp(14),dp(18),dp(10));TextView title=text("PASCAL FITNESS",20,CYAN,true);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));header.addView(text("BUILD • TRACK • GROW",10,MUTED,true));root.addView(header);
-      content=vertical();content.setPadding(dp(16),dp(6),dp(16),dp(8));ScrollView sc=new ScrollView(this);sc.addView(content);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
-      nav=horizontal();nav.setPadding(dp(4),dp(5),dp(4),dp(5));nav.setBackgroundColor(Color.rgb(9,23,39));String[] tabs={"Home","Training","Nutrition","Progress","Tools"};for(String t:tabs){TextView n=text(t,11,page.equals(t)?CYAN:WHITE,true);n.setGravity(Gravity.CENTER);n.setPadding(dp(5),dp(12),dp(5),dp(12));nav.addView(n,new LinearLayout.LayoutParams(0,-2,1));n.setOnClickListener(v->show(t));}root.addView(nav);}
-    void heading(String s){content.addView(text(s,19,WHITE,true));}
-    void line(String s){content.addView(text(s,14,MUTED,false));}
-    void home(){heading("Your fitness, in one place");line("A steady plan for strength, energy and healthy progress.");card(content);TextView a=text("THIS WEEK",12,CYAN,true);content.addView(a);content.addView(text(db.countDone()+" exercises completed",23,WHITE,true));content.addView(text("Keep your sessions controlled and consistent.",12,MUTED,false));
-      card(content);content.addView(text("TODAY'S FOCUS",12,CYAN,true));content.addView(text(todayWorkout(),18,WHITE,true));content.addView(button("Open training plan",()->show("Training")));
-      card(content);content.addView(text("DAILY HABITS",12,CYAN,true));content.addView(text("Water today: "+db.water()+" ml",16,WHITE,true));LinearLayout h=horizontal();h.addView(button("+250 ml",()->{db.addWater(250);show("Home");}));h.addView(button("+500 ml",()->{db.addWater(500);show("Home");}));content.addView(h);
-      card(content);content.addView(text("QUICK ACTIONS",12,CYAN,true));content.addView(button("Log body measurement",()->measurementDialog()));content.addView(button("Log a meal",()->show("Nutrition")));content.addView(button("Start rest timer",()->show("Tools")));
-    }
-    String todayWorkout(){Calendar c=Calendar.getInstance();int d=c.get(Calendar.DAY_OF_WEEK);if(d==Calendar.MONDAY)return "Chest, shoulders & triceps";if(d==Calendar.TUESDAY)return "Legs & glutes";if(d==Calendar.WEDNESDAY)return "Back & biceps";if(d==Calendar.THURSDAY)return "Core & recovery";if(d==Calendar.FRIDAY)return "Upper body";return "Rest and recovery";}
-    void training(){heading("Weekly training plan");line("Warm up for 5–10 minutes. Keep 2–3 good reps in reserve; don't test maximum lifts.");for(int i=0;i<workouts.length;i++){final int day=i;card(content);content.addView(text(workouts[i][0],13,CYAN,true));for(int j=1;j<workouts[i].length;j++){String[] parts=workouts[i][j].split("\\|");String name=parts[0];boolean done=db.isDone(day,name);LinearLayout row=horizontal();CheckBox cb=new CheckBox(this);cb.setButtonTintList(android.content.res.ColorStateList.valueOf(CYAN));cb.setChecked(done);row.addView(cb);TextView label=text(name+"  ·  "+parts[1]+" sets × "+parts[2],13,WHITE,false);row.addView(label,new LinearLayout.LayoutParams(0,-2,1));Button log=button("Log",()->logExercise(day,name,parts[1],parts[2]));row.addView(log);cb.setOnCheckedChangeListener((v,on)->{db.done(day,name,on);});content.addView(row);}content.addView(button("Mark day complete",()->{for(int j=1;j<workouts[day].length;j++)db.done(day,workouts[day][j].split("\\|")[0],true);show("Training");}));}
-      content.addView(text("Home equipment safety",15,CYAN,true));line("Secure adjustable plates before every set. Avoid maximal lifts; get an experienced adult or coach to supervise heavier barbell work.");
-    }
-    void logExercise(int day,String name,String sets,String reps){LinearLayout box=vertical();EditText s=edit("Sets completed",2);s.setText(sets);EditText r=edit("Reps completed",2);EditText w=edit("Weight used (kg; enter 0 for bodyweight)",8194|4096);box.addView(s);box.addView(r);box.addView(w);new AlertDialog.Builder(this).setTitle("Log "+name).setView(box).setNegativeButton("Cancel",null).setPositiveButton("Save",(a,b)->{db.log(name,num(s,0),num(r,0),num(w,0));db.done(day,name,true);Toast.makeText(this,"Workout entry saved",0).show();}).show();}
-    double num(EditText e,double def){try{return Double.parseDouble(e.getText().toString());}catch(Exception ex){return def;}}
-    void nutrition(){heading("Nutrition & food diary");line("Values are starter estimates per 100 g. Recipes, brands and cooking methods change nutrition.");card(content);content.addView(text("DAILY TOTALS",12,CYAN,true));double[] totals=db.todayTotals();content.addView(text(String.format(Locale.US,"Protein %.1f g   •   Carbs %.1f g   •   Fat %.1f g",totals[0],totals[1],totals[2]),16,WHITE,true));content.addView(text(String.format(Locale.US,"Energy approximately %.0f kcal",totals[3]),13,MUTED,false));
-      EditText search=edit("Search Kenyan foods",1);content.addView(search);LinearLayout results=vertical();content.addView(results);Runnable fill=()->{results.removeAllViews();String q=search.getText().toString().toLowerCase();for(String[] f:foods){if(f[0].toLowerCase().contains(q)){TextView t=text(f[0]+"  ·  P "+f[1]+"g / C "+f[2]+"g / F "+f[3]+"g per 100g",13,WHITE,false);t.setPadding(0,dp(8),0,dp(8));results.addView(t);t.setOnClickListener(v->portionDialog(f));}}};search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){fill.run();}public void afterTextChanged(android.text.Editable e){}});fill.run();
-      card(content);content.addView(text("FOOD SCANNERS",12,CYAN,true));content.addView(button("Scan packaged-food barcode",()->scanBarcode()));content.addView(button("Identify food from a photo (estimate)",()->pickFoodPhoto()));
-      card(content);content.addView(text("TODAY'S FOOD DIARY",12,CYAN,true));for(String entry:db.todayFoods())content.addView(text(entry,13,WHITE,false));
-      content.addView(text("Healthy everyday choices",15,CYAN,true));line("Mix beans, ndengu, eggs, milk, mala, fish, omena, chicken, vegetables, fruit, whole grains, nuts and seeds. Eat enough to support growth and training; no crash diets or supplement dependence.");
-    }
-    void portionDialog(String[] f){EditText grams=edit("Portion in grams",2);grams.setText("100");new AlertDialog.Builder(this).setTitle("Add "+f[0]).setMessage("Nutrition is an estimate per 100 g. Enter the portion you ate.").setView(grams).setNegativeButton("Cancel",null).setPositiveButton("Add",(a,b)->{double g=num(grams,100);db.addFood(f[0],g,numS(f[1])*g/100,numS(f[2])*g/100,numS(f[3])*g/100);show("Nutrition");}).show();}
-    double numS(String s){try{return Double.parseDouble(s);}catch(Exception e){return 0;}}
-    void scanBarcode(){ScanOptions o=new ScanOptions();o.setPrompt("Scan the product barcode");o.setBeepEnabled(false);o.setOrientationLocked(false);barcode.launch(o);}
-    final ActivityResultLauncher<ScanOptions> barcode=registerForActivityResult(new ScanContract(),r->{if(r.getContents()!=null)new Thread(()->lookupBarcode(r.getContents())).start();});
-    void lookupBarcode(String code){try{URL u=new URL("https://world.openfoodfacts.org/api/v2/product/"+code+".json?fields=product_name,nutriments,brands");HttpURLConnection c=(HttpURLConnection)u.openConnection();c.setConnectTimeout(8000);c.setReadTimeout(8000);BufferedReader br=new BufferedReader(new InputStreamReader(c.getInputStream()));StringBuilder sb=new StringBuilder();String x;while((x=br.readLine())!=null)sb.append(x);JSONObject p=new JSONObject(sb.toString()).optJSONObject("product");if(p==null)throw new Exception("Product not found");JSONObject n=p.optJSONObject("nutriments");String name=p.optString("product_name","Packaged food");double protein=n==null?0:n.optDouble("proteins_100g",0),carbs=n==null?0:n.optDouble("carbohydrates_100g",0),fat=n==null?0:n.optDouble("fat_100g",0),kcal=n==null?0:n.optDouble("energy-kcal_100g",0);runOnUiThread(()->new AlertDialog.Builder(this).setTitle(name).setMessage(String.format(Locale.US,"Per 100 g (database record):\\nProtein %.1f g\\nCarbohydrates %.1f g\\nFat %.1f g\\nEnergy %.0f kcal\\n\\nCheck the actual package label. Missing or incorrect database records are possible.",protein,carbs,fat,kcal)).setPositiveButton("OK",null).show());}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"Could not find this barcode. Check internet or package label.",1).show());}}
-    void pickFoodPhoto(){Intent i=new Intent(Intent.ACTION_GET_CONTENT);i.setType("image/*");photo.launch(i);}
-    final ActivityResultLauncher<Intent> photo=registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),r->{if(r.getResultCode()==RESULT_OK&&r.getData()!=null&&r.getData().getData()!=null)labelPhoto(r.getData().getData());});
-    void labelPhoto(Uri uri){try{InputImage image=InputImage.fromFilePath(this,uri);ImageLabeler labeler=ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS);labeler.process(image).addOnSuccessListener(labels->{StringBuilder s=new StringBuilder("Possible image labels (not a nutrition measurement):\\n");for(ImageLabel l:labels)s.append("• ").append(l.getText()).append(" (").append(Math.round(l.getConfidence()*100)).append("%)\\n");s.append("\\nChoose the matching food in the food search and enter the portion manually.");new AlertDialog.Builder(this).setTitle("Photo identification").setMessage(s.toString()).setPositiveButton("Open food diary",(a,b)->show("Nutrition")).show();}).addOnFailureListener(e->Toast.makeText(this,"Could not identify image.",0).show());}catch(Exception e){Toast.makeText(this,"Unable to open this photo.",0).show();}}
-    void progress(){heading("Your progress");line("Use trends to understand consistency, not to judge yourself by one day's numbers.");card(content);content.addView(text("TRAINING",12,CYAN,true));content.addView(text(db.countDone()+" exercises checked off",23,WHITE,true));content.addView(new BarView(this,db.weekCounts()));card(content);content.addView(text("BODY MEASUREMENTS",12,CYAN,true));for(String s:db.measurements())content.addView(text(s,14,WHITE,false));content.addView(button("Add measurement",()->measurementDialog()));content.addView(button("View workout log",()->logsDialog()));}
-    void measurementDialog(){LinearLayout box=vertical();String[] labels={"Body weight (kg)","Chest (cm)","Waist (cm)","Arm (cm)","Thigh (cm)"};EditText[] es=new EditText[labels.length];for(int i=0;i<labels.length;i++){es[i]=edit(labels[i],8194|4096);box.addView(es[i]);}new AlertDialog.Builder(this).setTitle("Body measurements").setView(box).setNegativeButton("Cancel",null).setPositiveButton("Save",(a,b)->{for(int i=0;i<es.length;i++)if(!es[i].getText().toString().trim().isEmpty())db.measure(labels[i],num(es[i],0));show("Progress");}).show();}
-    void logsDialog(){StringBuilder s=new StringBuilder();for(String x:db.logs())s.append(x).append("\\n");new AlertDialog.Builder(this).setTitle("Workout history").setMessage(s.length()==0?"No workout logs yet.":s.toString()).setPositiveButton("Close",null).show();}
-    void tools(){heading("Tools & habits");card(content);content.addView(text("REST TIMER",12,CYAN,true));timerText=text("01:30",36,WHITE,true);timerText.setGravity(Gravity.CENTER);content.addView(timerText);SeekBar seek=new SeekBar(this);seek.setMax(300);seek.setProgress(90);content.addView(seek);seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){if(!running){seconds=Math.max(5,p);timerText.setText(fmt(seconds));}}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});LinearLayout row=horizontal();row.addView(button("Start / pause",()->toggleTimer()));row.addView(button("Reset",()->{running=false;handler.removeCallbacks(ticker);seconds=Math.max(5,seek.getProgress());timerText.setText(fmt(seconds));}));content.addView(row);
-      card(content);content.addView(text("WATER TRACKER",12,CYAN,true));content.addView(text(db.water()+" ml today",20,WHITE,true));content.addView(button("Add 250 ml",()->{db.addWater(250);show("Tools");}));content.addView(button("Add 500 ml",()->{db.addWater(500);show("Tools");}));
-      card(content);content.addView(text("MEAL PLANNING",12,CYAN,true));content.addView(text("Build meals around a protein food, vegetables or fruit, and an energy food such as ugali, rice, potatoes or whole grains. Vary choices through the week.",14,WHITE,false));content.addView(button("Open food diary",()->show("Nutrition")));
-      card(content);content.addView(text("BACKUP & RESTORE",12,CYAN,true));content.addView(button("Export my data",()->exportData()));content.addView(button("Restore from backup",()->importData()));
-      card(content);content.addView(text("REMINDERS",12,CYAN,true));content.addView(text("You can use Android Clock or Calendar reminders for training and meals. Scheduled in-app reminders will be added in a later release.",13,MUTED,false));
-    }
-    void toggleTimer(){if(running){running=false;handler.removeCallbacks(ticker);return;}running=true;ticker=new Runnable(){public void run(){if(!running)return;seconds--;timerText.setText(fmt(seconds));if(seconds<=0){running=false;((android.media.AudioManager)getSystemService(AUDIO_SERVICE)).playSoundEffect(android.view.SoundEffectConstants.CLICK);new AlertDialog.Builder(MainActivity.this).setMessage("Rest period complete.").setPositiveButton("OK",null).show();}else handler.postDelayed(this,1000);}};handler.postDelayed(ticker,1000);}
-    String fmt(int s){return String.format(Locale.US,"%02d:%02d",s/60,s%60);}
-    void exportData(){try{JSONObject all=db.exportJson();Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/json");i.putExtra(Intent.EXTRA_TITLE,"pascal-fitness-backup.json");exporter.launch(i);pendingExport=all.toString(2);}catch(Exception e){Toast.makeText(this,"Export failed",0).show();}}
-    String pendingExport="";
-    final ActivityResultLauncher<Intent> exporter=registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),r->{if(r.getResultCode()==RESULT_OK&&r.getData()!=null){try(OutputStream o=getContentResolver().openOutputStream(r.getData().getData())){o.write(pendingExport.getBytes("UTF-8"));Toast.makeText(this,"Backup exported",0).show();}catch(Exception e){Toast.makeText(this,"Could not save backup",0).show();}}});
-    final ActivityResultLauncher<Intent> importer=registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),r->{if(r.getResultCode()==RESULT_OK&&r.getData()!=null)try(InputStream in=getContentResolver().openInputStream(r.getData().getData())){ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] z=new byte[4096];int n;while((n=in.read(z))>0)b.write(z,0,n);db.importJson(new JSONObject(b.toString("UTF-8")));Toast.makeText(this,"Backup restored",0).show();show("Home");}catch(Exception e){Toast.makeText(this,"Backup could not be restored",0).show();}});
-    void importData(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("application/json");i.addCategory(Intent.CATEGORY_OPENABLE);importer.launch(i);}
-    @Override public void onBackPressed(){if(!page.equals("Home"))show("Home");else super.onBackPressed();}
 
-    class BarView extends View{Paint p=new Paint(3);int[] vals;BarView(Context c,int[] v){super(c);vals=v;setMinimumHeight(dp(120));}protected void onDraw(Canvas c){super.onDraw(c);float w=getWidth()/5f;for(int i=0;i<5;i++){float h=dp(90)*Math.min(1,vals[i]/5f);p.setColor(CYAN);c.drawRoundRect(i*w+dp(12),getHeight()-h-dp(20),(i+1)*w-dp(12),getHeight()-dp(20),dp(6),dp(6),p);p.setColor(MUTED);p.setTextSize(dp(10));c.drawText(new String[]{"M","T","W","T","F"}[i],i*w+w/2-dp(3),getHeight()-dp(3),p);}}}
-    class DB extends SQLiteOpenHelper{
-      DB(Context c){super(c,"pascal_fitness.db",null,1);}@Override public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE done(day INTEGER,name TEXT,done INTEGER,PRIMARY KEY(day,name))");d.execSQL("CREATE TABLE logs(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,sets INTEGER,reps INTEGER,weight REAL,date TEXT)");d.execSQL("CREATE TABLE meals(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,grams REAL,p REAL,c REAL,f REAL,date TEXT)");d.execSQL("CREATE TABLE measures(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,value REAL,date TEXT)");d.execSQL("CREATE TABLE habits(date TEXT PRIMARY KEY,water INTEGER)");}
-      @Override public void onUpgrade(SQLiteDatabase d,int a,int b){}
-      String date(){return new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(new Date());}
-      void done(int day,String n,boolean v){getWritableDatabase().execSQL("INSERT OR REPLACE INTO done VALUES(?,?,?)",new Object[]{day,n,v?1:0});}
-      boolean isDone(int day,String n){Cursor c=getReadableDatabase().rawQuery("SELECT done FROM done WHERE day=? AND name=?",new String[]{""+day,n});boolean v=c.moveToFirst()&&c.getInt(0)==1;c.close();return v;}
-      int countDone(){Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM done WHERE done=1",null);c.moveToFirst();int n=c.getInt(0);c.close();return n;}
-      int[] weekCounts(){int[] a=new int[5];for(int i=0;i<5;i++){Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM done WHERE day=? AND done=1",new String[]{""+i});c.moveToFirst();a[i]=c.getInt(0);c.close();}return a;}
-      void log(String n,int s,int r,double w){getWritableDatabase().execSQL("INSERT INTO logs(name,sets,reps,weight,date) VALUES(?,?,?,?,?)",new Object[]{n,s,r,w,date()});}
-      ArrayList<String> logs(){ArrayList<String>a=new ArrayList<>();Cursor c=getReadableDatabase().rawQuery("SELECT name,sets,reps,weight,date FROM logs ORDER BY id DESC LIMIT 100",null);while(c.moveToNext())a.add(c.getString(4)+" · "+c.getString(0)+" · "+c.getInt(1)+" sets × "+c.getInt(2)+" reps · "+c.getDouble(3)+" kg");c.close();return a;}
-      void addFood(String n,double g,double p,double carbs,double f){getWritableDatabase().execSQL("INSERT INTO meals(name,grams,p,c,f,date) VALUES(?,?,?,?,?,?)",new Object[]{n,g,p,carbs,f,date()});}
-      double[] todayTotals(){double[] a=new double[4];Cursor c=getReadableDatabase().rawQuery("SELECT SUM(p),SUM(c),SUM(f) FROM meals WHERE date=?",new String[]{date()});if(c.moveToFirst()){for(int i=0;i<3;i++)a[i]=c.isNull(i)?0:c.getDouble(i);}c.close();a[3]=a[0]*4+a[1]*4+a[2]*9;return a;}
-      ArrayList<String> todayFoods(){ArrayList<String>a=new ArrayList<>();Cursor c=getReadableDatabase().rawQuery("SELECT name,grams,p,c,f FROM meals WHERE date=? ORDER BY id DESC",new String[]{date()});while(c.moveToNext())a.add(String.format(Locale.US,"%s · %.0fg · P %.1fg / C %.1fg / F %.1fg",c.getString(0),c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getDouble(4)));c.close();return a;}
-      void measure(String n,double v){getWritableDatabase().execSQL("INSERT INTO measures(name,value,date) VALUES(?,?,?)",new Object[]{n,v,date()});}
-      ArrayList<String> measurements(){ArrayList<String>a=new ArrayList<>();Cursor c=getReadableDatabase().rawQuery("SELECT name,value,date FROM measures ORDER BY id DESC LIMIT 30",null);while(c.moveToNext())a.add(c.getString(2)+" · "+c.getString(0)+": "+c.getDouble(1));c.close();return a;}
-      int water(){Cursor c=getReadableDatabase().rawQuery("SELECT water FROM habits WHERE date=?",new String[]{date()});int n=c.moveToFirst()?c.getInt(0):0;c.close();return n;}
-      void addWater(int ml){getWritableDatabase().execSQL("INSERT OR REPLACE INTO habits VALUES(?,?)",new Object[]{date(),water()+ml});}
-      JSONObject exportJson()throws Exception{JSONObject o=new JSONObject();String[] tables={"done","logs","meals","measures","habits"};SQLiteDatabase d=getReadableDatabase();for(String t:tables){JSONArray ar=new JSONArray();Cursor c=d.rawQuery("SELECT * FROM "+t,null);while(c.moveToNext()){JSONObject row=new JSONObject();for(int i=0;i<c.getColumnCount();i++){Object val=c.getType(i)==Cursor.FIELD_TYPE_INTEGER?c.getLong(i):c.getType(i)==Cursor.FIELD_TYPE_FLOAT?c.getDouble(i):c.getString(i);row.put(c.getColumnName(i),val);}ar.put(row);}c.close();o.put(t,ar);}return o;}
-      void importJson(JSONObject o)throws Exception{SQLiteDatabase d=getWritableDatabase();d.beginTransaction();try{String[] ts={"done","logs","meals","measures","habits"};for(String t:ts){JSONArray a=o.optJSONArray(t);if(a==null)continue;for(int i=0;i<a.length();i++){JSONObject r=a.getJSONObject(i);if(t.equals("done"))d.execSQL("INSERT OR REPLACE INTO done(day,name,done) VALUES(?,?,?)",new Object[]{r.optInt("day"),r.optString("name"),r.optInt("done")});else if(t.equals("logs"))d.execSQL("INSERT INTO logs(name,sets,reps,weight,date) VALUES(?,?,?,?,?)",new Object[]{r.optString("name"),r.optInt("sets"),r.optInt("reps"),r.optDouble("weight"),r.optString("date")});else if(t.equals("meals"))d.execSQL("INSERT INTO meals(name,grams,p,c,f,date) VALUES(?,?,?,?,?,?)",new Object[]{r.optString("name"),r.optDouble("grams"),r.optDouble("p"),r.optDouble("c"),r.optDouble("f"),r.optString("date")});else if(t.equals("measures"))d.execSQL("INSERT INTO measures(name,value,date) VALUES(?,?,?)",new Object[]{r.optString("name"),r.optDouble("value"),r.optString("date")});else d.execSQL("INSERT OR REPLACE INTO habits(date,water) VALUES(?,?)",new Object[]{r.optString("date"),r.optInt("water")});}}d.setTransactionSuccessful();}finally{d.endTransaction();}}
+    @Override public void onCreate(Bundle b) {
+        super.onCreate(b);
+        db = new DB(this);
+        show("Home");
+    }
+
+    private int c(String h) { return Color.parseColor(h); }
+    private TextView text(String s, int size, boolean bold) {
+        TextView t = new TextView(this); t.setText(s); t.setTextSize(size);
+        t.setTextColor(c("#F2F7FC")); if (bold) t.setTypeface(null, 1);
+        t.setPadding(8,8,8,8); return t;
+    }
+    private Button button(String s, Runnable r) {
+        Button b = new Button(this); b.setText(s); b.setTextColor(c("#071321"));
+        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(c("#35D6E8")));
+        b.setOnClickListener(v -> r.run()); return b;
+    }
+    private void card(String title, String body) {
+        LinearLayout box = new LinearLayout(this); box.setOrientation(1);
+        box.setPadding(14,10,14,10); box.setBackgroundColor(c("#14283B"));
+        TextView h = text(title,18,true); TextView d = text(body,14,false);
+        box.addView(h); box.addView(d); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1,-2);
+        p.setMargins(0,8,0,8); content.addView(box,p);
+    }
+    private void show(String p) {
+        page=p;
+        root = new LinearLayout(this); root.setOrientation(1); root.setPadding(14,12,14,8); root.setBackgroundColor(c("#071321"));
+        TextView header=text("PASCAL FITNESS",22,true); root.addView(header);
+        ScrollView scroll=new ScrollView(this); content=new LinearLayout(this); content.setOrientation(1);
+        scroll.addView(content); root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        tabs=new LinearLayout(this); tabs.setGravity(Gravity.CENTER); tabs.setBackgroundColor(c("#102235"));
+        for(String name:new String[]{"Home","Training","Nutrition","Progress","Tools"}) {
+            TextView tab=text(name,12,true); tab.setGravity(Gravity.CENTER); tab.setOnClickListener(v->show(name));
+            tabs.addView(tab,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        root.addView(tabs); setContentView(root);
+        if(p.equals("Home")) home(); else if(p.equals("Training")) training(); else if(p.equals("Nutrition")) nutrition();
+        else if(p.equals("Progress")) progress(); else tools();
+    }
+    private void home() {
+        card("Welcome","Build strength steadily. Track workouts, food, water and progress.");
+        card("This week's plan","Monday to Friday training • Weekend recovery");
+        card("Water tracker","Today's water: "+db.water()+" ml");
+        content.addView(button("Add 250 ml water",()->{db.addWater(250);show("Home");}));
+        content.addView(button("View training plan",()->show("Training")));
+    }
+    private void training() {
+        card("Five-day training plan","Warm up 5–10 minutes. Rest 60–120 seconds between sets. Stop with 2–3 good reps left.");
+        for(int i=0;i<days.length;i++){
+            final String day=days[i];
+            card(day,join(plans[i]));
+            content.addView(button("Log an exercise",()->logExercise(day)));
+            content.addView(button("Mark "+day+" complete",()->{db.addLog(day,"Workout completed",1,1,0);Toast.makeText(this,"Saved",0).show();}));
+        }
+    }
+    private String join(String[] a){StringBuilder s=new StringBuilder();for(String x:a)s.append("• ").append(x).append("\n");return s.toString();}
+    private void logExercise(String day) {
+        EditText exercise=new EditText(this); exercise.setHint("Exercise name");
+        EditText sets=new EditText(this); sets.setHint("Sets"); sets.setInputType(2);
+        EditText reps=new EditText(this); reps.setHint("Reps"); reps.setInputType(2);
+        EditText weight=new EditText(this); weight.setHint("Weight (kg, optional)"); weight.setInputType(8194);
+        LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.addView(exercise);l.addView(sets);l.addView(reps);l.addView(weight);
+        new android.app.AlertDialog.Builder(this).setTitle("Log "+day).setView(l).setPositiveButton("Save",(d,w)->{
+            db.addLog(day,exercise.getText().toString(),num(sets),num(reps),decimal(weight));
+            Toast.makeText(this,"Workout saved",0).show();
+        }).setNegativeButton("Cancel",null).show();
+    }
+    private int num(EditText e){try{return Integer.parseInt(e.getText().toString());}catch(Exception x){return 0;}}
+    private double decimal(EditText e){try{return Double.parseDouble(e.getText().toString());}catch(Exception x){return 0;}}
+    private void nutrition() {
+        card("Food diary","Search the starter food list and add portions. Values are approximate and vary by preparation.");
+        EditText search=new EditText(this);search.setHint("Search foods");content.addView(search);
+        TextView results=text("",14,false);content.addView(results);
+        String[] foods={"Egg","Milk","Mala","Yoghurt","Beef","Chicken","Tilapia","Omena","Beans","Ndengu","Cowpeas","Peas","Soya","Lentils","Groundnuts","Sukuma wiki","Spinach","Avocado","Sweet potato","Potato","Maize","Ugali","Rice","Chapati","Wholemeal bread","Banana","Pumpkin seeds","Sesame seeds"};
+        search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int count,int after){} public void onTextChanged(CharSequence s,int st,int before,int count){StringBuilder b=new StringBuilder();for(String f:foods)if(f.toLowerCase().contains(s.toString().toLowerCase()))b.append("• ").append(f).append("\n");results.setText(b.toString());}public void afterTextChanged(android.text.Editable e){}});
+        results.setText(join(foods));
+        content.addView(button("Add food entry",()->{
+            EditText food=new EditText(this);food.setHint("Food");EditText protein=new EditText(this);protein.setHint("Protein grams (estimate)");protein.setInputType(8194);
+            LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.addView(food);l.addView(protein);
+            new android.app.AlertDialog.Builder(this).setTitle("Food entry").setView(l).setPositiveButton("Save",(d,w)->db.addFood(food.getText().toString(),decimal(protein))).setNegativeButton("Cancel",null).show();
+        }));
+        card("Nutrition note","Use balanced meals and enough food to support growth and training. No need for aggressive dieting or supplements.");
+    }
+    private void progress() {
+        card("Workout history",db.history());
+        card("Body measurements","Record measurements over time. Track trends, not daily changes.");
+        content.addView(button("Add body measurement",()->{
+            EditText name=new EditText(this);name.setHint("Measurement (e.g. body weight kg)");
+            EditText value=new EditText(this);value.setHint("Value");value.setInputType(8194);
+            LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.addView(name);l.addView(value);
+            new android.app.AlertDialog.Builder(this).setTitle("Measurement").setView(l).setPositiveButton("Save",(d,w)->db.addMeasure(name.getText().toString(),decimal(value))).setNegativeButton("Cancel",null).show();
+        }));
+        card("Saved food entries",db.foodHistory());
+    }
+    private void tools() {
+        card("Rest timer","A simple 90-second rest countdown.");
+        content.addView(button("Start 90-second rest",()->{
+            final int[] n={90};TextView timer=text("90 seconds",24,true);content.addView(timer);
+            new android.os.CountDownTimer(90000,1000){public void onTick(long ms){timer.setText((ms/1000)+" seconds");}public void onFinish(){timer.setText("Rest complete");}}.start();
+        }));
+        card("Backup","Your entries are stored locally on this device. This starter version does not yet include export/restore.");
+        card("Safety","Use secure equipment, controlled technique and adult/coach supervision for heavy lifts.");
+    }
+
+    private static class DB extends SQLiteOpenHelper {
+        DB(Context c){super(c,"pascal_fitness.db",null,1);}
+        public void onCreate(SQLiteDatabase d){
+            d.execSQL("CREATE TABLE logs(id INTEGER PRIMARY KEY, day TEXT, exercise TEXT, sets INTEGER, reps INTEGER, weight REAL, created TEXT)");
+            d.execSQL("CREATE TABLE water(id INTEGER PRIMARY KEY, ml INTEGER, created TEXT)");
+            d.execSQL("CREATE TABLE measures(id INTEGER PRIMARY KEY, name TEXT, value REAL, created TEXT)");
+            d.execSQL("CREATE TABLE foods(id INTEGER PRIMARY KEY, name TEXT, protein REAL, created TEXT)");
+        }
+        public void onUpgrade(SQLiteDatabase d,int a,int b){}
+        String now(){return new SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.getDefault()).format(new Date());}
+        void addLog(String day,String ex,int sets,int reps,double w){getWritableDatabase().execSQL("INSERT INTO logs(day,exercise,sets,reps,weight,created) VALUES(?,?,?,?,?,?)",new Object[]{day,ex,sets,reps,w,now()});}
+        void addWater(int ml){getWritableDatabase().execSQL("INSERT INTO water(ml,created) VALUES(?,?)",new Object[]{ml,now()});}
+        int water(){Cursor c=getReadableDatabase().rawQuery("SELECT IFNULL(SUM(ml),0) FROM water WHERE substr(created,1,10)=?",new String[]{new SimpleDateFormat("yyyy-MM-dd",Locale.getDefault()).format(new Date())});int n=0;if(c.moveToFirst())n=c.getInt(0);c.close();return n;}
+        void addMeasure(String n,double v){getWritableDatabase().execSQL("INSERT INTO measures(name,value,created) VALUES(?,?,?)",new Object[]{n,v,now()});}
+        void addFood(String n,double p){getWritableDatabase().execSQL("INSERT INTO foods(name,protein,created) VALUES(?,?,?)",new Object[]{n,p,now()});}
+        String history(){Cursor c=getReadableDatabase().rawQuery("SELECT day,exercise,sets,reps,weight,created FROM logs ORDER BY id DESC LIMIT 30",null);StringBuilder s=new StringBuilder();while(c.moveToNext())s.append(c.getString(0)).append(" • ").append(c.getString(1)).append(" • ").append(c.getInt(2)).append(" sets × ").append(c.getInt(3)).append(" reps • ").append(c.getDouble(4)).append(" kg\n");c.close();return s.length()==0?"No workouts logged yet.":s.toString();}
+        String foodHistory(){Cursor c=getReadableDatabase().rawQuery("SELECT name,protein,created FROM foods ORDER BY id DESC LIMIT 30",null);StringBuilder s=new StringBuilder();while(c.moveToNext())s.append(c.getString(0)).append(" • ").append(c.getDouble(1)).append(" g protein\n");c.close();return s.length()==0?"No food entries yet.":s.toString();}
     }
 }
